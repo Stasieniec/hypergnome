@@ -28,6 +28,7 @@ I also tried switching fully to Hyprland. The tiling model was closer to what I 
 - **Smooth animations** with configurable speed
 - **Window open animations** (scale + fade)
 - **Float exceptions** with WM_CLASS list (editable in preferences)
+- **Editable keybindings** in preferences (multi-shortcut support, reset to defaults)
 - **Keybinding conflict detection** in preferences (shows overrides + system conflicts)
 - **GNOME 46–49 compatible** (single codebase)
 - **Panel indicator** with tiling toggle
@@ -40,6 +41,7 @@ I also tried switching fully to Hyprland. The tiling model was closer to what I 
 | Focus | `Super+H/J/K/L` | `Super+Arrows` |
 | Move window | `Super+Shift+H/J/K/L` | `Super+Shift+Arrows` |
 | Resize window | `Super+Ctrl+H/J/K/L` | `Super+Ctrl+Arrows` |
+| Toggle tiling | `Super+T` | |
 | Toggle float | `Super+V` | |
 | Toggle split direction | `Super+P` | |
 | Equalize splits | `Super+E` | |
@@ -111,7 +113,7 @@ Open preferences from the Extensions app, or:
 gnome-extensions prefs hypergnome@hypergnome.dev
 ```
 
-Settings include: gaps, border colors, gradient speed, animation duration, dim inactive, focus pulse, float exceptions, and more.
+Settings include: gaps, border colors, gradient speed, animation duration, dim inactive, focus pulse, float exceptions, HyperGnome keybindings, and more.
 
 ## Development
 
