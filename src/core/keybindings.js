@@ -158,6 +158,11 @@ export class KeybindingManager {
             this._tilingManager.focusDirection('down');
         });
 
+        // Super+Up is GNOME maximize — conflicts with our focus-up
+        this._overrideBinding('maximize', () => {
+            this._tilingManager.focusDirection('up');
+        });
+
         // Super+Shift+Arrow is GNOME move-to-monitor — conflicts with our
         // tile-move-* bindings.  Route through moveDirection() which checks
         // for same-monitor neighbors first, then falls back to cross-monitor.
