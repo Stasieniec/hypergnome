@@ -27,7 +27,7 @@ export class TilingManager {
      */
     constructor(settings) {
         this._settings = settings;
-        this._trees = new Map();             // "wsIndex:monIndex" -> Tree
+        this._trees = new Map();             // Meta.Workspace -> Map(monIndex -> Tree)
         this._floatingWindows = new Set();   // Manually floated windows
         this._signals = new SignalManager(); // Global signal connections
         this._windowSignals = new Map();     // Meta.Window -> SignalManager
@@ -66,6 +66,9 @@ export class TilingManager {
         // Workspace changes
         this._signals.connect(wsManager, 'active-workspace-changed',
             () => this._onWorkspaceChanged());
+        // Dynamic workspaces: drop the trees of a removed workspace.
+        this._signals.connect(wsManager, 'workspace-removed',
+            () => this._onWorkspaceRemoved());
 
         // Monitor changes (Main.layoutManager is the stable way across GNOME 46-49)
         this._signals.connect(Main.layoutManager, 'monitors-changed',
@@ -161,7 +164,7 @@ export class TilingManager {
         this._signals.destroy();
 
         // Clean up tiledRect from all managed windows, then destroy trees
-        for (const [_key, tree] of this._trees) {
+        for (const tree of this._allTrees()) {
             for (const win of tree.getWindows()) {
                 delete win._hypergnomeTiledRect;
                 delete win._hypergnomePreTileRect;
@@ -502,9 +505,7 @@ export class TilingManager {
         }
 
         // Remove from source tree (layout-aware).
-        const sourceTree = this._findTreeContaining(focused);
-        if (sourceTree)
-            this._treeRemove(sourceTree, focused);
+        this._removeFromAllTrees(focused);
         delete focused._hypergnomeTiledRect;
         delete focused._hypergnomePreTileRect;
 
@@ -675,39 +676,58 @@ export class TilingManager {
             return;
 
         // Check if the window is in a tree for a DIFFERENT monitor
-        const existingTree = this._findTreeContaining(metaWindow);
-        if (existingTree) {
-            // Find which tree key it belongs to
-            for (const [key, tree] of this._trees) {
-                if (tree !== existingTree)
-                    continue;
-                const [, oldMon] = key.split(':').map(Number);
-                if (oldMon !== monIndex) {
-                    // Window moved monitors — remove from old tree, insert into new
-                    this._treeRemove(tree, metaWindow);
-                    const ws = metaWindow.get_workspace();
-                    if (ws) {
-                        const wsIndex = ws.index();
-                        const newTree = this._getTree(wsIndex, monIndex);
-                        const workArea = ws.get_work_area_for_monitor(monIndex);
-                        const defaultRatio = this._settings.get_double('split-ratio');
-                        let nodeRect = workArea;
-                        const lastLeaf = newTree.findLastLeaf();
-                        if (lastLeaf)
-                            nodeRect = computeNodeRect(lastLeaf, workArea);
-                        this._treeInsert(newTree, metaWindow, null, defaultRatio, nodeRect);
-                        this._applyLayout(wsIndex, oldMon);
-                        this._applyLayout(wsIndex, monIndex);
-                    }
-                }
-                break;
-            }
+        const entry = this._findTreeEntry(metaWindow);
+        if (!entry || entry.monIndex === monIndex)
+            return;
+
+        // Window moved monitors — remove from old tree, insert into new
+        const oldMon = entry.monIndex;
+        this._removeFromAllTrees(metaWindow);
+        const ws = metaWindow.get_workspace();
+        if (!ws || !this._isValidMonitor(monIndex))
+            return;
+
+        const wsIndex = ws.index();
+        const newTree = this._getTree(wsIndex, monIndex);
+        const workArea = ws.get_work_area_for_monitor(monIndex);
+        const defaultRatio = this._settings.get_double('split-ratio');
+        let nodeRect = workArea;
+        const lastLeaf = newTree.findLastLeaf();
+        if (lastLeaf)
+            nodeRect = computeNodeRect(lastLeaf, workArea);
+        this._treeInsert(newTree, metaWindow, null, defaultRatio, nodeRect);
+        this._applyLayout(wsIndex, oldMon);
+        this._applyLayout(wsIndex, monIndex);
+    }
+
+    /**
+     * A workspace was removed (dynamic workspaces collapse empty ones, which
+     * renumbers every workspace after it).  Trees are keyed by the
+     * Meta.Workspace object, so the survivors need no re-keying — only the
+     * trees of workspaces that no longer exist are dropped.
+     */
+    _onWorkspaceRemoved() {
+        const wsManager = global.workspace_manager;
+        const live = new Set();
+        const n = wsManager.get_n_workspaces();
+        for (let i = 0; i < n; i++)
+            live.add(wsManager.get_workspace_by_index(i));
+
+        for (const [ws, byMon] of this._trees) {
+            if (live.has(ws))
+                continue;
+            for (const tree of byMon.values())
+                tree.destroy();
+            this._trees.delete(ws);
         }
+
+        if (this._isTilingActive())
+            this._queueRelayout();
     }
 
     _onMonitorsChanged() {
         // Destroy all trees and re-tile from scratch
-        for (const [_key, tree] of this._trees)
+        for (const tree of this._allTrees())
             tree.destroy();
         this._trees.clear();
 
@@ -719,7 +739,7 @@ export class TilingManager {
         const enabled = this._settings.get_boolean('tiling-enabled');
         if (!enabled) {
             // Clean up tiledRect from all managed windows
-            for (const [_key, tree] of this._trees) {
+            for (const tree of this._allTrees()) {
                 for (const win of tree.getWindows()) {
                     delete win._hypergnomeTiledRect;
                     delete win._hypergnomePreTileRect;
@@ -729,7 +749,7 @@ export class TilingManager {
             // Disconnect per-window signals, destroy trees
             for (const [win, _sigs] of this._windowSignals)
                 this._disconnectWindowSignals(win);
-            for (const [_key, tree] of this._trees)
+            for (const tree of this._allTrees())
                 tree.destroy();
             this._trees.clear();
             this._floatingWindows.clear();
@@ -741,7 +761,7 @@ export class TilingManager {
     _onFloatListChanged() {
         const floatList = this._settings.get_strv('float-list');
 
-        for (const [_key, tree] of this._trees) {
+        for (const tree of this._allTrees()) {
             const windows = tree.getWindows();
             for (const win of windows) {
                 if (!shouldTile(win, floatList)) {
@@ -766,7 +786,7 @@ export class TilingManager {
             return;
 
         // Clean up window markers and disconnect signals before destroying trees
-        for (const [_key, tree] of this._trees) {
+        for (const tree of this._allTrees()) {
             for (const win of tree.getWindows()) {
                 delete win._hypergnomeTiledRect;
                 delete win._hypergnomePreTileRect;
@@ -775,7 +795,7 @@ export class TilingManager {
         }
         for (const [win, _sigs] of this._windowSignals)
             this._disconnectWindowSignals(win);
-        for (const [_key, tree] of this._trees)
+        for (const tree of this._allTrees())
             tree.destroy();
         this._trees.clear();
 
@@ -795,7 +815,7 @@ export class TilingManager {
         const masterIsChildA = orientation === 'left' || orientation === 'top';
         const newRatio = masterIsChildA ? mfact : 1 - mfact;
 
-        for (const [_key, tree] of this._trees) {
+        for (const tree of this._allTrees()) {
             if (tree.root && tree.root.type === 'fork')
                 tree.root.splitRatio = newRatio;
         }
@@ -812,11 +832,8 @@ export class TilingManager {
         delete metaWindow._hypergnomePreTileRect;
         clearWindowBlock(metaWindow);
 
-        const tree = this._findTreeContaining(metaWindow);
-        if (tree) {
-            this._treeRemove(tree, metaWindow);
+        if (this._removeFromAllTrees(metaWindow) && this._isTilingActive())
             this._queueRelayout();
-        }
     }
 
     _onWindowWorkspaceChanged(metaWindow) {
@@ -825,11 +842,8 @@ export class TilingManager {
             return;
 
         // Remove from whichever tree currently contains it
-        const oldTree = this._findTreeContaining(metaWindow);
-        if (oldTree) {
-            this._treeRemove(oldTree, metaWindow);
+        if (this._removeFromAllTrees(metaWindow))
             delete metaWindow._hypergnomeTiledRect;
-        }
 
         // Insert into new tree
         if (!this._isTilingActive())
@@ -847,6 +861,8 @@ export class TilingManager {
 
         const wsIndex = ws.index();
         const monIndex = metaWindow.get_monitor();
+        if (!this._isValidMonitor(monIndex))
+            return;
         const tree = this._getTree(wsIndex, monIndex);
         const workArea = ws.get_work_area_for_monitor(monIndex);
         const defaultRatio = this._settings.get_double('split-ratio');
@@ -858,6 +874,10 @@ export class TilingManager {
             nodeRect = computeNodeRect(lastLeaf, workArea);
 
         this._treeInsert(tree, metaWindow, null, defaultRatio, nodeRect);
+
+        // Lay out the destination explicitly: the plain 'active' relayout
+        // only covers it when the user follows the window there.
+        this._queueRelayout({wsIndex, monIndex});
         this._queueRelayout();
     }
 
@@ -1044,6 +1064,8 @@ export class TilingManager {
 
         const wsIndex = ws.index();
         const monIndex = metaWindow.get_monitor();
+        if (!this._isValidMonitor(monIndex))
+            return;
         const tree = this._getTree(wsIndex, monIndex);
 
         if (tree.contains(metaWindow))
@@ -1103,8 +1125,11 @@ export class TilingManager {
         // PaperWM uses the same pattern (#73).
         if (this._inLayout)
             return;
+        if (!this._isValidMonitor(monIndex))
+            return;
 
         const tree = this._getTree(wsIndex, monIndex);
+        this._pruneDeadWindows(tree);
         if (tree.isEmpty())
             return;
 
@@ -1192,7 +1217,11 @@ export class TilingManager {
                 if (!this._enabled)
                     return GLib.SOURCE_REMOVE;
 
+                if (!this._isValidMonitor(monIndex))
+                    return GLib.SOURCE_REMOVE;
+
                 const tree = this._getTree(wsIndex, monIndex);
+                this._pruneDeadWindows(tree);
                 if (tree.isEmpty())
                     return GLib.SOURCE_REMOVE;
 
@@ -1555,10 +1584,9 @@ export class TilingManager {
      * or null. Used by focusMaster when no window has focus.
      */
     _activeMonitorTree() {
-        const wsIndex = global.workspace_manager.get_active_workspace_index();
+        const ws = global.workspace_manager.get_active_workspace();
         const monIndex = global.display.get_current_monitor();
-        const key = `${wsIndex}:${monIndex}`;
-        return this._trees.get(key) ?? null;
+        return this._trees.get(ws)?.get(monIndex) ?? null;
     }
 
     /**
@@ -1614,15 +1642,57 @@ export class TilingManager {
 
     /**
      * Get or create tree for a workspace+monitor pair.
+     *
+     * Trees are stored per Meta.Workspace *object*, not per index: with
+     * dynamic workspaces GNOME removes empty workspaces and renumbers the
+     * rest, so an index-keyed tree silently ends up describing a different
+     * workspace.  The index is only resolved here, at call time.
+     *
      * @param {number} wsIndex
      * @param {number} monIndex
      * @returns {Tree}
      */
     _getTree(wsIndex, monIndex) {
-        const key = `${wsIndex}:${monIndex}`;
-        if (!this._trees.has(key))
-            this._trees.set(key, new Tree());
-        return this._trees.get(key);
+        const ws = global.workspace_manager.get_workspace_by_index(wsIndex);
+        if (!ws)
+            return new Tree();  // stale index — detached, never stored
+
+        let byMon = this._trees.get(ws);
+        if (!byMon) {
+            byMon = new Map();
+            this._trees.set(ws, byMon);
+        }
+        let tree = byMon.get(monIndex);
+        if (!tree) {
+            tree = new Tree();
+            byMon.set(monIndex, tree);
+        }
+        return tree;
+    }
+
+    /**
+     * @returns {Tree[]} every live tree
+     */
+    _allTrees() {
+        const trees = [];
+        for (const byMon of this._trees.values())
+            trees.push(...byMon.values());
+        return trees;
+    }
+
+    /**
+     * Find the tree containing a window, with its workspace and monitor.
+     * @param {Meta.Window} metaWindow
+     * @returns {{ws: Meta.Workspace, monIndex: number, tree: Tree}|null}
+     */
+    _findTreeEntry(metaWindow) {
+        for (const [ws, byMon] of this._trees) {
+            for (const [monIndex, tree] of byMon) {
+                if (tree.contains(metaWindow))
+                    return {ws, monIndex, tree};
+            }
+        }
+        return null;
     }
 
     /**
@@ -1631,11 +1701,47 @@ export class TilingManager {
      * @returns {Tree|null}
      */
     _findTreeContaining(metaWindow) {
-        for (const [_key, tree] of this._trees) {
-            if (tree.contains(metaWindow))
-                return tree;
+        return this._findTreeEntry(metaWindow)?.tree ?? null;
+    }
+
+    /**
+     * Remove a window from every tree that holds it.
+     * @param {Meta.Window} metaWindow
+     * @returns {boolean} true if it was in at least one tree
+     */
+    _removeFromAllTrees(metaWindow) {
+        let removed = false;
+        for (const tree of this._allTrees()) {
+            if (tree.contains(metaWindow)) {
+                this._treeRemove(tree, metaWindow);
+                removed = true;
+            }
         }
-        return null;
+        return removed;
+    }
+
+    /**
+     * Drop windows that Mutter has already unmanaged.  Calling
+     * move_resize_frame() on one segfaults gnome-shell on Wayland (the
+     * window's surface is gone), so this runs before every layout pass.
+     * @param {Tree} tree
+     */
+    _pruneDeadWindows(tree) {
+        for (const win of tree.getWindows()) {
+            if (win.get_compositor_private())
+                continue;
+            this._treeRemove(tree, win);
+            this._disconnectWindowSignals(win);
+            this._floatingWindows.delete(win);
+        }
+    }
+
+    /**
+     * @param {number} monIndex
+     * @returns {boolean} whether monIndex names a currently connected monitor
+     */
+    _isValidMonitor(monIndex) {
+        return monIndex >= 0 && monIndex < global.display.get_n_monitors();
     }
 
     /**

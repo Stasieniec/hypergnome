@@ -182,16 +182,19 @@ export function animateBorder(border, frameRect, borderWidth, durationMs) {
  * @param {{x: number, y: number, width: number, height: number}} targetRect
  */
 export function snapWindow(metaWindow, targetRect) {
+    // No actor means Mutter has unmanaged the window; move_resize_frame()
+    // on it segfaults the shell on Wayland.
     const actor = metaWindow.get_compositor_private();
-    if (actor) {
-        actor.remove_all_transitions();
-        // Ensure real actor is visible (in case animation was interrupted)
-        actor.opacity = 255;
-        actor.translation_x = 0;
-        actor.translation_y = 0;
-        actor.scale_x = 1;
-        actor.scale_y = 1;
-    }
+    if (!actor)
+        return;
+
+    actor.remove_all_transitions();
+    // Ensure real actor is visible (in case animation was interrupted)
+    actor.opacity = 255;
+    actor.translation_x = 0;
+    actor.translation_y = 0;
+    actor.scale_x = 1;
+    actor.scale_y = 1;
     blockWindowSignals(metaWindow);
     metaWindow.move_frame(true, targetRect.x, targetRect.y);
     metaWindow.move_resize_frame(
