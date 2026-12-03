@@ -47,6 +47,8 @@ case "$VM_NAME" in
     *fedora41*|*gnome47*) OS_VARIANT="fedora-unknown" ;;
     *fedora42*|*gnome48*) OS_VARIANT="fedora-unknown" ;;
     *fedora43*|*gnome49*) OS_VARIANT="fedora-unknown" ;;
+    *fedora44*|*gnome50*) OS_VARIANT="fedora-unknown" ;;
+    *fedora45*|*gnome51*) OS_VARIANT="fedora-unknown" ;;
 esac
 
 virt-install \

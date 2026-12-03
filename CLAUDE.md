@@ -12,7 +12,7 @@ All reference documentation lives in `docs/` (files 00-09). **Always consult the
 - Animation (Clutter.ease) API reference (`04`)
 - St widgets, stage hierarchy, overlay patterns (`05`)
 - GSettings schema and preferences window patterns (`06`)
-- GNOME 46-49 version compatibility and breaking changes (`07`)
+- GNOME 46-51 version compatibility and breaking changes (`07`)
 - Lessons learned from existing tiling extensions (`08`)
 - Hyprland feature reference — what we're replicating (`09`)
 
@@ -84,7 +84,8 @@ One complete, logical change = one commit. Examples:
 ## Development Setup
 - Extension UUID: `hypergnome@hypergnome.dev`
 - Dev install: symlink to `~/.local/share/gnome-shell/extensions/hypergnome@hypergnome.dev`
-- Test on X11: `Alt+F2 → r` to restart shell
-- Test on Wayland: nested session via `dbus-run-session -- gnome-shell --nested --wayland`
+- Test on X11 (GNOME 49 and earlier; GNOME 50 removed the X11 session): `Alt+F2 → r` to restart shell
+- Test on Wayland, GNOME 46-48: nested session via `dbus-run-session -- gnome-shell --nested --wayland`
+- Test on Wayland, GNOME 49+: devkit session via `dbus-run-session -- gnome-shell --devkit --wayland` (needs the `mutter-devkit` package)
 - Enable: `gnome-extensions enable hypergnome@hypergnome.dev`
 - Logs: `journalctl -f -o cat /usr/bin/gnome-shell`

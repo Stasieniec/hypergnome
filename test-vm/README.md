@@ -1,6 +1,6 @@
 # HyperGnome VM Testing Environment
 
-Test the extension across GNOME 46, 47, 48, and 49 using QEMU/KVM VMs.
+Test the extension across GNOME 46 through 51 using QEMU/KVM VMs.
 
 ## Prerequisites
 
@@ -23,6 +23,8 @@ Download ISOs for each GNOME version you want to test:
 | 47 | Fedora 41 Workstation | https://fedoraproject.org/workstation/download |
 | 48 | Fedora 42 Workstation | https://fedoraproject.org/workstation/download |
 | 49 | Fedora 43 Workstation | https://fedoraproject.org/workstation/download |
+| 50 | Fedora 44 Workstation | https://fedoraproject.org/workstation/download |
+| 51 | Fedora 45 Workstation, or GNOME OS | https://fedoraproject.org/workstation/download / https://os.gnome.org/ |
 
 Place ISOs in `test-vm/iso/`.
 
@@ -75,7 +77,8 @@ For GNOME 46-48, you can test without a VM using a nested session:
 dbus-run-session -- gnome-shell --nested --wayland
 ```
 
-**Note:** GNOME 49+ removed `--nested`. Use `--devkit` instead:
+**Note:** GNOME 49+ removed `--nested`. Use `--devkit` instead (needs the
+`mutter-devkit` package):
 
 ```bash
 dbus-run-session -- gnome-shell --devkit --wayland
