@@ -153,13 +153,15 @@ export class BorderManager {
     _rebuildBorder() {
         const hadFocus = this._focusWindow;
 
+        // Stop the timeline first: it is driven by the border actor
+        this._stopTimeline();
+
         // Destroy old border
         if (this._border) {
             global.window_group.remove_child(this._border);
             this._border.destroy();
             this._border = null;
         }
-        this._stopTimeline();
 
         const secondary = this._settings.get_string('active-border-color-secondary');
         const primary = this._settings.get_string('active-border-color');
@@ -280,7 +282,7 @@ export class BorderManager {
     // =========================================================================
 
     _startTimeline() {
-        if (this._timeline)
+        if (this._timeline || !this._border)
             return;
 
         const speed = this._settings.get_double('active-border-gradient-speed');
@@ -294,7 +296,10 @@ export class BorderManager {
         // returns microseconds and is unambiguous about delta semantics.
         const FPS = 60;
         let lastTickUs = GLib.get_monotonic_time();
+        // A timeline needs an actor (or frame clock) to be driven; without
+        // one it never ticks.  The border is already on the stage here.
         this._timeline = new Clutter.Timeline({
+            actor: this._border,
             duration: 1000,
             repeat_count: -1,
         });
