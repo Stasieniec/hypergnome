@@ -7,7 +7,6 @@
  */
 
 import GLib from 'gi://GLib';
-import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Tree, NodeType, SplitDirection} from './tree.js';
@@ -37,6 +36,7 @@ export class TilingManager {
         this._pendingRelayouts = new Set();  // "wsIndex:monIndex" or "active"
         this._deferredLayoutSources = new Set(); // Idle source IDs for deferred layout
         this._movingWindow = null;          // Guard for cross-monitor moves
+        this._grabActive = false;           // True while the user drags/resizes
         this._inLayout = false;             // Recursion guard for _applyLayout
                                             // (PaperWM #73 pattern — never call
                                             // move_resize_frame() synchronously
@@ -174,6 +174,7 @@ export class TilingManager {
         // Clear remaining state
         this._floatingWindows.clear();
         this._movingWindow = null;
+        this._grabActive = false;
         this._settings = null;
     }
 
@@ -607,10 +608,11 @@ export class TilingManager {
     }
 
     _onGrabBegin(_metaWindow, _grabOp) {
-        // Reserved for future grab-aware behaviour.
+        this._grabActive = true;
     }
 
     _onGrabEnd(metaWindow, grabOp) {
+        this._grabActive = false;
 
         if (!metaWindow)
             return;
@@ -907,11 +909,8 @@ export class TilingManager {
 
         // Skip while the user is drag-moving / resizing the window —
         // _onGrabEnd will queue the relayout once the grab ends.
-        try {
-            const grabOp = global.display.get_grab_op();
-            if (grabOp && grabOp !== Meta.GrabOp.NONE)
-                return;
-        } catch (_e) {}
+        if (this._grabActive)
+            return;
 
         const ws = metaWindow.get_workspace();
         if (!ws)
