@@ -103,7 +103,7 @@ export function isResizeGrab(grabOp) {
  * @returns {Meta.WindowActor[]}
  */
 export function getWindowActors() {
-    if (SHELL_VERSION >= 48)
+    if (typeof global.compositor?.get_window_actors === 'function')
         return global.compositor.get_window_actors();
     else
         return global.get_window_actors();
